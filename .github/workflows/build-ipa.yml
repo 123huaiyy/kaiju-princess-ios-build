@@ -81,7 +81,11 @@ jobs:
 
       - name: Prepare Xcode project for modern Xcode
         run: |
-          chmod +x xcode/*.sh || true
+          chmod +x xcode/*.sh xcode/usymtool xcode/MapFileParser 2>/dev/null || true
+          if [ -f xcode/process_symbols.sh ]; then
+            printf '#!/bin/sh\nexit 0\n' > xcode/process_symbols.sh
+            chmod +x xcode/process_symbols.sh
+          fi
           /usr/libexec/PlistBuddy -c "Set :CADisableMinimumFrameDurationOnPhone true" xcode/Info.plist || \
             /usr/libexec/PlistBuddy -c "Add :CADisableMinimumFrameDurationOnPhone bool true" xcode/Info.plist
           /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" xcode/Info.plist || \
