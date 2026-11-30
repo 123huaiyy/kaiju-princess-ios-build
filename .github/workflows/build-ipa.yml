@@ -96,6 +96,10 @@ jobs:
           s = re.sub(r'ENABLE_BITCODE\s*=\s*YES;', 'ENABLE_BITCODE = NO;', s)
           s = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 14.0;', s)
           s = re.sub(r'DEVELOPMENT_TEAM\s*=\s*[^;]+;', 'DEVELOPMENT_TEAM = "";', s)
+          # Xcode 16.3+/16.4 Apple Clang rejects legacy 32-bit -mno-thumb flag on arm64
+          s = re.sub(r'\s*"-mno-thumb",?', '', s)
+          s = re.sub(r'\s*-mno-thumb\b', '', s)
+          s = re.sub(r'GCC_THUMB_SUPPORT\s*=\s*NO;', 'GCC_THUMB_SUPPORT = YES;', s)
           pbx.write_text(s, encoding="utf-8")
           print("Patched project.pbxproj successfully")
           PY
