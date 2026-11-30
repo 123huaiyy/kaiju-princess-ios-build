@@ -1,39 +1,28 @@
-name: Build Unsigned Unity iOS IPA Shell
+name: Build Unsigned iOS IPA Shell
 
 on:
-  push:
-    branches:
-      - 'build/**'
   workflow_dispatch:
     inputs:
       game:
-        description: 'Game key (daiduo / aoman / baoshi)'
+        description: "Game key (daiduo, aoman, baoshi)"
         required: true
-        default: 'daiduo'
-
-permissions:
-  contents: read
+        type: choice
+        options:
+          - daiduo
+          - aoman
+          - baoshi
 
 jobs:
-  build-ios-shell:
+  build-ios:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - name: Determine game name
+      - name: Determine game key
         id: meta
         run: |
-          if [ -n "${{ github.event.inputs.game }}" ]; then
-            GAME="${{ github.event.inputs.game }}"
-          else
-            GAME="${GITHUB_REF_NAME#build/}"
-          fi
+          GAME="${{ github.event.inputs.game }}"
           echo "game=${GAME}" >> "$GITHUB_OUTPUT"
           echo "Building iOS shell for game: ${GAME}"
-
-      - name: Checkout branch
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
       - name: Inspect available Xcode versions
         run: |
@@ -45,18 +34,26 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Restore shared Unity 2020.3.49f1c1 iOS static libraries
+      - name: Download Xcode shell project and Unity 2020.3.49f1c1 static libraries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p /tmp/unity-libs xcode/Libraries xcode/Data
+          mkdir -p /tmp/unity-libs /tmp/xcode-src xcode/Libraries xcode/Data
+          gh release download xcode-sources \
+            --repo "${{ github.repository }}" \
+            --pattern "${{ steps.meta.outputs.game }}-xcode.zip" \
+            --dir /tmp/xcode-src
+          unzip -q -o "/tmp/xcode-src/${{ steps.meta.outputs.game }}-xcode.zip" -d xcode
+          mkdir -p xcode/Libraries xcode/Data
           touch xcode/Data/.gitkeep
+
           gh release download unity-libs-2020.3.49f1c1 \
             --repo "${{ github.repository }}" \
             --pattern "unity-2020.3.49f1c1-ios-libs.zip" \
             --dir /tmp/unity-libs
-          unzip -o /tmp/unity-libs/unity-2020.3.49f1c1-ios-libs.zip -d /tmp/unity-libs
+          unzip -q -o /tmp/unity-libs/unity-2020.3.49f1c1-ios-libs.zip -d /tmp/unity-libs
           cp -f /tmp/unity-libs/libiPhone-lib.a xcode/Libraries/libiPhone-lib.a
+
           VARIANT="net40"
           if [ -f xcode/.il2cpp_variant ]; then
             VARIANT=$(cat xcode/.il2cpp_variant | tr -d '\r\n ')
@@ -90,7 +87,6 @@ jobs:
           s = pbx.read_text(encoding="utf-8", errors="ignore")
           s = re.sub(r'ENABLE_BITCODE\s*=\s*YES;', 'ENABLE_BITCODE = NO;', s)
           s = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 14.0;', s)
-          # Ensure no team/provisioning blocks unsigned build
           s = re.sub(r'DEVELOPMENT_TEAM\s*=\s*[^;]+;', 'DEVELOPMENT_TEAM = "";', s)
           pbx.write_text(s, encoding="utf-8")
           print("Patched project.pbxproj successfully")
