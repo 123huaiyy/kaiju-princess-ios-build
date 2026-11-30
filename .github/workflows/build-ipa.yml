@@ -24,13 +24,21 @@ jobs:
           echo "game=${GAME}" >> "$GITHUB_OUTPUT"
           echo "Building iOS shell for game: ${GAME}"
 
-      - name: Inspect available Xcode versions
+      - name: Select Xcode matching installed iOS runtime
         run: |
+          echo "Runner default Xcode: $(xcode-select -p)"
           ls -d /Applications/Xcode*.app || true
-          if [ -d "/Applications/Xcode_15.4.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
-          elif [ -d "/Applications/Xcode_16.2.app" ]; then
+          RUNTIMES=$(xcrun simctl list runtimes 2>/dev/null || true)
+          echo "=== Installed Simulator Runtimes ==="
+          echo "$RUNTIMES"
+          if echo "$RUNTIMES" | grep -q "iOS 18\.5" && [ -d "/Applications/Xcode_16.4.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          elif echo "$RUNTIMES" | grep -q "iOS 18\.4" && [ -d "/Applications/Xcode_16.3.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.3.app/Contents/Developer
+          elif echo "$RUNTIMES" | grep -q "iOS 18\.2" && [ -d "/Applications/Xcode_16.2.app" ]; then
             sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
+          else
+            echo "Keeping runner default Xcode"
           fi
           xcodebuild -version
 
