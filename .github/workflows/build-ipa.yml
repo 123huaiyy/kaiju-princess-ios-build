@@ -57,14 +57,32 @@ jobs:
             --dir /tmp/unity-libs
           unzip -o /tmp/unity-libs/unity-2020.3.49f1c1-ios-libs.zip -d /tmp/unity-libs
           cp -f /tmp/unity-libs/libiPhone-lib.a xcode/Libraries/libiPhone-lib.a
+          VARIANT="net40"
+          if [ -f xcode/.il2cpp_variant ]; then
+            VARIANT=$(cat xcode/.il2cpp_variant | tr -d '\r\n ')
+          fi
+          echo "Detected libil2cpp variant: ${VARIANT}"
           if [ ! -f xcode/Libraries/libil2cpp.a ]; then
-            cp -f /tmp/unity-libs/libil2cpp.a xcode/Libraries/libil2cpp.a
+            if [ "${VARIANT}" = "net40" ]; then
+              cp -f /tmp/unity-libs/libil2cpp-net40.a xcode/Libraries/libil2cpp.a
+            else
+              cp -f /tmp/unity-libs/libil2cpp.a xcode/Libraries/libil2cpp.a
+            fi
+          fi
+          if [ -f xcode/.lib_sha256 ]; then
+            (cd xcode && shasum -a 256 -c .lib_sha256)
           fi
           ls -lh xcode/Libraries/*.a
 
       - name: Prepare Xcode project for modern Xcode
         run: |
           chmod +x xcode/*.sh || true
+          /usr/libexec/PlistBuddy -c "Set :CADisableMinimumFrameDurationOnPhone true" xcode/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :CADisableMinimumFrameDurationOnPhone bool true" xcode/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" xcode/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" xcode/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" xcode/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" xcode/Info.plist
           python3 - <<'PY'
           from pathlib import Path
           import re
