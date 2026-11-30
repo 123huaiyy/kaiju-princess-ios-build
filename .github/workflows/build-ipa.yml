@@ -1,0 +1,140 @@
+name: Build Unsigned Unity iOS IPA Shell
+
+on:
+  push:
+    branches:
+      - 'build/**'
+  workflow_dispatch:
+    inputs:
+      game:
+        description: 'Game key (daiduo / aoman / baoshi)'
+        required: true
+        default: 'daiduo'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-shell:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Determine game name
+        id: meta
+        run: |
+          if [ -n "${{ github.event.inputs.game }}" ]; then
+            GAME="${{ github.event.inputs.game }}"
+          else
+            GAME="${GITHUB_REF_NAME#build/}"
+          fi
+          echo "game=${GAME}" >> "$GITHUB_OUTPUT"
+          echo "Building iOS shell for game: ${GAME}"
+
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Inspect available Xcode versions
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          if [ -d "/Applications/Xcode_15.4.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
+          elif [ -d "/Applications/Xcode_16.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
+          fi
+          xcodebuild -version
+
+      - name: Restore shared Unity 2020.3.49f1c1 iOS static libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/unity-libs xcode/Libraries xcode/Data
+          touch xcode/Data/.gitkeep
+          gh release download unity-libs-2020.3.49f1c1 \
+            --repo "${{ github.repository }}" \
+            --pattern "unity-2020.3.49f1c1-ios-libs.zip" \
+            --dir /tmp/unity-libs
+          unzip -o /tmp/unity-libs/unity-2020.3.49f1c1-ios-libs.zip -d /tmp/unity-libs
+          cp -f /tmp/unity-libs/libiPhone-lib.a xcode/Libraries/libiPhone-lib.a
+          if [ ! -f xcode/Libraries/libil2cpp.a ]; then
+            cp -f /tmp/unity-libs/libil2cpp.a xcode/Libraries/libil2cpp.a
+          fi
+          ls -lh xcode/Libraries/*.a
+
+      - name: Prepare Xcode project for modern Xcode
+        run: |
+          chmod +x xcode/*.sh || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          pbx = Path("xcode/Unity-iPhone.xcodeproj/project.pbxproj")
+          s = pbx.read_text(encoding="utf-8", errors="ignore")
+          s = re.sub(r'ENABLE_BITCODE\s*=\s*YES;', 'ENABLE_BITCODE = NO;', s)
+          s = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 14.0;', s)
+          # Ensure no team/provisioning blocks unsigned build
+          s = re.sub(r'DEVELOPMENT_TEAM\s*=\s*[^;]+;', 'DEVELOPMENT_TEAM = "";', s)
+          pbx.write_text(s, encoding="utf-8")
+          print("Patched project.pbxproj successfully")
+          PY
+
+      - name: Build unsigned iOS app bundle (ARM64 Release)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project xcode/Unity-iPhone.xcodeproj \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build_out \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            ENABLE_BITCODE=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            CLANG_ENABLE_EXPLICIT_MODULES=NO \
+            build | tee build_xcode.log | tail -n 120
+
+      - name: Package unsigned IPA shell
+        run: |
+          APP_PATH=$(find build_out/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Built .app bundle not found!"
+            find build_out -maxdepth 4
+            exit 1
+          fi
+          echo "Built app bundle: $APP_PATH"
+          ls -la "$APP_PATH"
+          ls -la "$APP_PATH/Frameworks/UnityFramework.framework" || true
+          MAIN_BIN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist")
+          file "$APP_PATH/$MAIN_BIN"
+          lipo -info "$APP_PATH/$MAIN_BIN"
+          if [ -f "$APP_PATH/Frameworks/UnityFramework.framework/UnityFramework" ]; then
+            file "$APP_PATH/Frameworks/UnityFramework.framework/UnityFramework"
+            lipo -info "$APP_PATH/Frameworks/UnityFramework.framework/UnityFramework"
+          fi
+          mkdir -p dist/Payload
+          cp -a "$APP_PATH" dist/Payload/
+          cd dist
+          zip -r -y "../${{ steps.meta.outputs.game }}-shell.ipa" Payload
+          cd ..
+          ls -lh "${{ steps.meta.outputs.game }}-shell.ipa"
+
+      - name: Upload unsigned IPA shell artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.game }}-shell-ipa
+          path: ${{ steps.meta.outputs.game }}-shell.ipa
+          if-no-files-found: error
+
+      - name: Upload Xcode log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.game }}-xcode-log
+          path: build_xcode.log
+          if-no-files-found: ignore
