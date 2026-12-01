@@ -24,13 +24,13 @@ jobs:
       - name: Build unsigned ARM64 iOS shell app
         run: |
           set -o pipefail
+          mkdir -p "$PWD/build_rmmv/out"
           xcodebuild \
             -project rmmv_shell/AyuureiIOS.xcodeproj \
             -target AyuureiIOS \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build_rmmv \
+            CONFIGURATION_BUILD_DIR="$PWD/build_rmmv/out" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             ENABLE_BITCODE=NO \
@@ -43,7 +43,7 @@ jobs:
 
       - name: Package unsigned shell IPA
         run: |
-          APP_PATH=$(find build_rmmv/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -type d | head -n 1)
+          APP_PATH=$(find "$PWD/build_rmmv/out" -maxdepth 1 -name "*.app" -type d | head -n 1)
           if [ -z "$APP_PATH" ]; then
             echo "ERROR: Built .app bundle not found!"
             find build_rmmv -maxdepth 4
