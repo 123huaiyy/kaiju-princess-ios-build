@@ -1,0 +1,68 @@
+name: Build Unsigned RPG Maker MV iOS Shell
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-rmmv-ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Select Xcode matching installed iOS runtime
+        run: |
+          RUNTIMES=$(xcrun simctl list runtimes 2>/dev/null || true)
+          if echo "$RUNTIMES" | grep -q "iOS 18\.5" && [ -d "/Applications/Xcode_16.4.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          xcodebuild -version
+
+      - name: Build unsigned ARM64 iOS shell app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project rmmv_shell/AyuureiIOS.xcodeproj \
+            -target AyuureiIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build_rmmv \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            ENABLE_BITCODE=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build | tee build_rmmv.log | tail -n 80
+
+      - name: Package unsigned shell IPA
+        run: |
+          APP_PATH=$(find build_rmmv/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Built .app bundle not found!"
+            find build_rmmv -maxdepth 4
+            exit 1
+          fi
+          echo "Built app bundle: $APP_PATH"
+          ls -la "$APP_PATH"
+          file "$APP_PATH/AyuureiIOS"
+          lipo -info "$APP_PATH/AyuureiIOS"
+          mkdir -p dist/Payload
+          cp -a "$APP_PATH" dist/Payload/
+          cd dist
+          zip -r -y "../ayuurei-shell.ipa" Payload
+          cd ..
+          ls -lh ayuurei-shell.ipa
+
+      - name: Upload unsigned IPA shell artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ayuurei-shell-ipa
+          path: ayuurei-shell.ipa
+          if-no-files-found: error
