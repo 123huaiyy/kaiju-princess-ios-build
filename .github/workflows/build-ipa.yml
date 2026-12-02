@@ -49,8 +49,11 @@ jobs:
           mkdir -p /tmp/unity-libs /tmp/xcode-src xcode/Libraries xcode/Data
           gh release download xcode-sources \
             --repo "${{ github.repository }}" \
-            --pattern "${{ steps.meta.outputs.game }}-xcode.zip" \
+            --pattern "${{ steps.meta.outputs.game }}-xcode.zip*" \
             --dir /tmp/xcode-src
+          if ls /tmp/xcode-src/${{ steps.meta.outputs.game }}-xcode.zip.part* 1>/dev/null 2>&1; then
+            cat /tmp/xcode-src/${{ steps.meta.outputs.game }}-xcode.zip.part* > "/tmp/xcode-src/${{ steps.meta.outputs.game }}-xcode.zip"
+          fi
           unzip -q -o "/tmp/xcode-src/${{ steps.meta.outputs.game }}-xcode.zip" -d xcode
           mkdir -p xcode/Libraries xcode/Data
           touch xcode/Data/.gitkeep
